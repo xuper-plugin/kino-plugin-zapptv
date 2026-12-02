@@ -404,20 +404,50 @@ async function episodes(ref) {
 }
 
 // src/resolve.js
+var HIGHER = [2160, 1440, 1080];
+var LAST_Q = /\/(\d{3,4})p\/(?!.*\/\d{3,4}p\/)/;
+var PROBE_MS = 3e3;
+var qualityOfUrl = (url) => Number((LAST_Q.exec(String(url)) || [])[1]) || 0;
+function renditionUrl(url, q) {
+  const s = String(url);
+  const m = LAST_Q.exec(s);
+  return m ? s.slice(0, m.index) + "/" + q + "p/" + s.slice(m.index + m[0].length) : null;
+}
+var hls = (url) => url.includes(".m3u8") ? "application/x-mpegURL" : void 0;
+var nameOf = (s) => [qualityOfUrl(s.url) ? qualityOfUrl(s.url) + "p" : s.quality, s.lang].filter(Boolean).join(" \xB7 ").slice(0, 48);
+async function answers(url) {
+  try {
+    const r = await kino.fetch(url, { method: "GET", cookies: false, timeoutMs: PROBE_MS });
+    return !!r.ok && String(await r.text()).startsWith("#EXTM3U");
+  } catch (_) {
+    return false;
+  }
+}
+async function higherCopies(streams) {
+  const best = streams[0];
+  const top = Math.max(...streams.map((s) => qualityOfUrl(s.url)));
+  if (!top || !best.url.includes(".m3u8")) return [];
+  const have = new Set(streams.map((s) => s.url));
+  const cands = HIGHER.filter((q) => q > top).map((q) => ({ q, url: renditionUrl(best.url, q) })).filter((c) => c.url && !have.has(c.url));
+  const ok = await Promise.all(cands.map((c) => answers(c.url)));
+  return cands.filter((_, i) => ok[i]).map((c) => ({ url: c.url, quality: c.q + "p", lang: best.lang }));
+}
 async function resolve(ref, _options) {
   const [id, epId] = String(ref).split(":");
   if (!id) throw kino.error("not_found", "referencia de ZappTV inv\xE1lida");
   const path = `video/playback/v5?id=${encodeURIComponent(id)}&epId=${encodeURIComponent(epId || "")}&resume=false&audioLang=`;
   const fields = await get(path);
-  const streams = repeatedMsg(fields, 6).map(streamToKinoStream).filter(Boolean);
-  if (!streams.length) throw kino.error("not_found", "ZappTV no tiene un stream para este t\xEDtulo");
+  const given = repeatedMsg(fields, 6).map(streamToKinoStream).filter(Boolean);
+  if (!given.length) throw kino.error("not_found", "ZappTV no tiene un stream para este t\xEDtulo");
   const subtitles = repeatedMsg(fields, 2).map(subtitleToKinoSubtitle).filter(Boolean);
+  const streams = [...await higherCopies(given), ...given];
   const [best, ...rest] = streams;
   return {
     ...best,
-    mime: best.url.includes(".m3u8") ? "application/x-mpegURL" : void 0,
+    label: nameOf(best) || void 0,
+    mime: hls(best.url),
     subtitles: subtitles.length ? subtitles : void 0,
-    alternatives: rest.length ? rest.map((s) => ({ ...s, mime: s.url.includes(".m3u8") ? "application/x-mpegURL" : void 0 })) : void 0
+    alternatives: rest.length ? rest.slice(0, 8).map((s) => ({ ...s, label: nameOf(s) || void 0, mime: hls(s.url) })) : void 0
   };
 }
 

@@ -1,7 +1,7 @@
 {
   "id": "zapptv",
   "name": "ZappTV",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "apiVersion": 6,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -121,6 +121,6 @@
   },
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "22428445986b0fa04feab67e3549a264c726b15fbc6dd9b1a09d7f1a9fec283a5f2a6c31e3a154329643eab6dec55dd1d356857669b44202dea5f75ac996e10a"
+    "value": "eebab3326e6200d4da78012e561a435ba0006bcd4dad566f48f71b634a081373b98f1c19d2e4eaafe214f1ffa61dd52dcf87dc583c0e119474225b2b2f7e160e"
   }
 }

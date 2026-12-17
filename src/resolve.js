@@ -42,6 +42,17 @@ export async function higherCopies(streams) {
   return cands.filter((_, i) => ok[i]).map((c) => ({ url: c.url, quality: c.q + "p", lang: best.lang }));
 }
 
+// 2026-12-17: movies come signed from preview.play.myzapptv.com, but their segments are relative and the player drops the
+// query when it resolves them (403). The same path on gb.aiphotoalbum1.com answers unsigned, playlist and segments.
+const SIGNED = /^https?:\/\/preview\.play\.myzapptv\.com(\/[^?#]*)/;
+
+/** The unsigned gb.aiphotoalbum1.com copy of every signed preview copy that answers, in the same order. */
+export async function unsignedCopies(streams) {
+  const cands = streams.map((s) => ({ s, m: SIGNED.exec(s.url) })).filter((c) => c.m).map((c) => ({ ...c.s, url: "http://gb.aiphotoalbum1.com" + c.m[1] }));
+  const ok = await Promise.all(cands.map((c) => answers(c.url)));
+  return cands.filter((_, i) => ok[i]);
+}
+
 export async function resolve(ref, _options) {
   const [id, epId] = String(ref).split(":");
   if (!id) throw kino.error("not_found", "referencia de ZappTV inválida");
@@ -53,7 +64,8 @@ export async function resolve(ref, _options) {
   if (!given.length) throw kino.error("not_found", "ZappTV no tiene un stream para este título");
   const subtitles = repeatedMsg(fields, 2).map(subtitleToKinoSubtitle).filter(Boolean);
 
-  const streams = [...(await higherCopies(given)), ...given];
+  const copies = [...(await unsignedCopies(given)), ...given];
+  const streams = [...(await higherCopies(copies)), ...copies];
   const [best, ...rest] = streams;
   return {
     ...best,

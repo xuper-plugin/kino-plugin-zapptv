@@ -432,6 +432,12 @@ async function higherCopies(streams) {
   const ok = await Promise.all(cands.map((c) => answers(c.url)));
   return cands.filter((_, i) => ok[i]).map((c) => ({ url: c.url, quality: c.q + "p", lang: best.lang }));
 }
+var SIGNED = /^https?:\/\/preview\.play\.myzapptv\.com(\/[^?#]*)/;
+async function unsignedCopies(streams) {
+  const cands = streams.map((s) => ({ s, m: SIGNED.exec(s.url) })).filter((c) => c.m).map((c) => ({ ...c.s, url: "http://gb.aiphotoalbum1.com" + c.m[1] }));
+  const ok = await Promise.all(cands.map((c) => answers(c.url)));
+  return cands.filter((_, i) => ok[i]);
+}
 async function resolve(ref, _options) {
   const [id, epId] = String(ref).split(":");
   if (!id) throw kino.error("not_found", "referencia de ZappTV inv\xE1lida");
@@ -440,7 +446,8 @@ async function resolve(ref, _options) {
   const given = repeatedMsg(fields, 6).map(streamToKinoStream).filter(Boolean);
   if (!given.length) throw kino.error("not_found", "ZappTV no tiene un stream para este t\xEDtulo");
   const subtitles = repeatedMsg(fields, 2).map(subtitleToKinoSubtitle).filter(Boolean);
-  const streams = [...await higherCopies(given), ...given];
+  const copies = [...await unsignedCopies(given), ...given];
+  const streams = [...await higherCopies(copies), ...copies];
   const [best, ...rest] = streams;
   return {
     ...best,

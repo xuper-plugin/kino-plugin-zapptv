@@ -1,7 +1,7 @@
 // Offline: the renditions ZappTV's app never offers (its CDN keeps 1080p beside the 720p it serves).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renditionUrl, qualityOfUrl, higherCopies } from "../src/resolve.js";
+import { renditionUrl, qualityOfUrl, higherCopies, unsignedCopies } from "../src/resolve.js";
 
 const B = "http://gb.aiphotoalbum1.com/movie/1847405937/1080p/xp_tv";
 
@@ -33,4 +33,21 @@ test("already the best, or not HLS: nothing is asked", async () => {
   assert.deepEqual(await higherCopies([{ url: `${B}/2160p/es_stream_0.m3u8` }]), []);
   assert.deepEqual(await higherCopies([{ url: "http://x.test/movie/9/720p/file.mp4" }]), []);
   assert.equal(n, 0);
+});
+
+test("a signed preview copy gets its unsigned gb copy when that answers; others are left alone", async () => {
+  const P = "/movie/xp/243961993/1080p/spa_eng/1080p/es_Espa%C3%B1ol.m3u8";
+  const asked = [];
+  globalThis.kino = {
+    fetch: async (url) => {
+      asked.push(url);
+      return { ok: true, text: async () => "#EXTM3U\n" };
+    },
+  };
+  const signed = { url: `http://preview.play.myzapptv.com${P}?sign=abc&token=x`, quality: "FHD", lang: "es" };
+  const plain = { url: `${B}/720p/es_stream_0.m3u8`, lang: "es" };
+  assert.deepEqual(await unsignedCopies([signed, plain]), [{ url: `http://gb.aiphotoalbum1.com${P}`, quality: "FHD", lang: "es" }]);
+  assert.deepEqual(asked, [`http://gb.aiphotoalbum1.com${P}`]);
+  globalThis.kino = { fetch: async () => ({ ok: false, status: 404, text: async () => "" }) };
+  assert.deepEqual(await unsignedCopies([signed]), []);
 });

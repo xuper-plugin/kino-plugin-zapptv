@@ -1,8 +1,8 @@
 {
   "id": "zapptv",
   "name": "ZappTV",
-  "version": "0.3.12",
-  "apiVersion": 6,
+  "version": "0.4.0",
+  "apiVersion": 9,
   "entry": "plugin.js",
   "icon": "icon.png",
   "description": "Catálogo y streaming de ZappTV (películas, series y TV en vivo).",
@@ -39,6 +39,9 @@
     {
       "host": "gb.aiphotoalbum1.com",
       "insecureHttp": true
+    },
+    {
+      "host": "imdb-video.media-imdb.com"
     }
   ],
   "streamHosts": "any",
@@ -48,6 +51,9 @@
     "browse",
     "episodes",
     "resolve"
+  ],
+  "recommends": [
+    "kinotvapp/kino-plugin-imdb-api"
   ],
   "secrets": {
     "aesKey": {
@@ -116,11 +122,26 @@
             }
           }
         }
+      },
+      "consumes": {
+        "imdb": {
+          "repo": "kinotvapp/kino-plugin-imdb-api",
+          "door": "imdb",
+          "calls": [
+            "search",
+            "trailer"
+          ]
+        }
       }
+    },
+    "40": {
+      "capabilities": [
+        "trailer"
+      ]
     }
   },
   "signature": {
     "authorKey": "6693946bd5c56196960959c4b9665fad5094374bcb85ddb282f8bf762c835263",
-    "value": "d3fb3e128fb41a488628dc5b9e03cff550f456042dbc7acf5984804f81cce3495826db3a5c041a8ebc5d110b74c106455b29b64d652446e0fbb0c3e1257a380d"
+    "value": "f4295a683e0db314a83687d770be940d6d127138ba78dde8d54e761d77b9486501f953afaafebce9e03e42504adaad331224850ff374b77c8e34a7488996b608"
   }
 }

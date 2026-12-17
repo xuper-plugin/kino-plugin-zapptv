@@ -5,6 +5,7 @@ import { resolve } from "./resolve.js";
 import { makeScreen } from "./screen/index.js";
 
 export { home, browse, search, episodes, resolve };
+export { trailer } from "./trailer.js";
 
 // The catalog door (Kino's plugin protocol, offered through enhancements."20"): Da-Video and the author's other plugins find
 // ZappTV's titles through it. An older Kino never calls it.

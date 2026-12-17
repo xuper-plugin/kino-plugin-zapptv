@@ -774,6 +774,60 @@ function makeScreen({ kino: kino2, tabPage: tabPage2, search: search2 }) {
   return { view, event };
 }
 
+// src/trailer.js
+var norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+var asNum = (v) => Number.isFinite(Number(v)) ? Number(v) : void 0;
+async function subject(id) {
+  const info = msg(await get(`video/detail?id=${encodeURIComponent(id)}`), 1);
+  if (!info) return null;
+  const kind = num(info, 4) === 2 ? "series" : "movie";
+  let title = str(info, 2);
+  let year = num(info, 6) || void 0;
+  const season = kind === "series" ? parseSeason(title) : null;
+  if (season) {
+    title = season.base;
+    if (season.number > 1) year = void 0;
+  }
+  return title ? { kind, title, year } : null;
+}
+async function imdbId({ kind, title, year }) {
+  if (typeof kino.meta === "function" && kino.meta.byTitle === true) {
+    const m = await kino.meta({ type: kind, title, ...year ? { year } : {} }).catch(() => null);
+    if (m && m.ids && /^tt\d{5,10}$/.test(String(m.ids.imdb || ""))) return m.ids.imdb;
+  }
+  const hits = await kino.plugins.call("imdb", "search", { q: title, ...year ? { year } : {} });
+  return (pickImdb(Array.isArray(hits) ? hits : [], { kind, title, year }) || {}).id || null;
+}
+function pickImdb(hits, { kind, title, year }) {
+  const near = (h) => !year || !h.year || Math.abs(h.year - year) <= 1;
+  const head = title.includes(":") ? norm(title.split(":")[0]) : "";
+  return hits.find((h) => h && h.kind === kind && norm(h.title) === norm(title) && near(h)) || (head && year ? hits.find((h) => h && h.kind === kind && h.year && norm(h.title) === head && Math.abs(h.year - year) <= 1) : null) || null;
+}
+async function lookup(ref) {
+  const id = String(ref || "").split(":")[0];
+  if (!id) return null;
+  const s = await subject(id);
+  const imdb = s && await imdbId(s);
+  if (!imdb) return null;
+  const a = await kino.plugins.call("imdb", "trailer", { id: imdb });
+  if (!a) return null;
+  const sources = Array.isArray(a.sources) && a.sources.length ? a.sources : a.url ? [{ url: a.url, ...a.mime ? { mime: a.mime } : {} }] : [];
+  if (!sources.length) return null;
+  return {
+    sources,
+    ...asNum(a.expiresInSeconds) > 0 ? { expiresInSeconds: Number(a.expiresInSeconds) } : {},
+    ...a.thumbnail ? { thumbnail: a.thumbnail } : {},
+    title: a.name || s.title
+  };
+}
+async function trailer(ref) {
+  try {
+    return await lookup(ref);
+  } catch {
+    return null;
+  }
+}
+
 // src/door.js
 var CATALOG_MAX = 40;
 var OVERVIEW_MAX = 300;
@@ -840,5 +894,6 @@ export {
   screen,
   screenEvent,
   search,
-  settingsStatus
+  settingsStatus,
+  trailer
 };

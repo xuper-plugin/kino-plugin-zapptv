@@ -58,8 +58,8 @@ test("an older Kino never reads the key: the manifest without enhancements, what
 
 test("contract.json: what a block may carry, and every capability it may add came with the first Kino that reads them", () => {
   const E = contract.manifest.enhancements;
-  assert.deepEqual(E.fields, ["capabilities", "screen", "settings", "panel", "jobs", "provides", "consumes", "openFrom", "visualBrowser", "slot"]);
-  assert.deepEqual(E.capabilities, ["screen", "library", "playerPanelTab", "playerControl", "room", "schedule", "shared", "ai", "files", "progress", "playerSlot"]);
+  assert.deepEqual(E.fields, ["capabilities", "screen", "settings", "panel", "jobs", "provides", "consumes", "openFrom", "visualBrowser", "slot", "setup"]);
+  assert.deepEqual(E.capabilities, ["screen", "library", "playerPanelTab", "playerControl", "room", "schedule", "shared", "ai", "files", "progress", "playerSlot", "queue", "homeWidget", "trailer"]);
   assert.equal(E.fromApiVersion, 14);
   for (const c of E.capabilities) assert.ok(contract.capabilities.apiVersions[c] >= E.fromApiVersion, c);
   assert.ok(contract.apiVersionFromApp[String(E.fromApiVersion)]);
@@ -106,6 +106,29 @@ test("kitValidatesEnhancements: applied ones are noted with the library's red li
   await inDir({ ...latino({ apiVersion: 14 }), enhancements: screenAndLibrary }, SCRIPT, (r) => {
     assert.equal(r.ok, false);
     assert.ok(r.problems.some((p) => p.includes("enhancements.14: the key must be above the plugin's apiVersion (14)")), r.problems.join("\n"));
+  });
+});
+
+test("the enhancements note names, for each key, the Kino that reads it (apiVersionFromApp), not the first Kino with enhancements for every key", async () => {
+  const fromApp = contract.apiVersionFromApp;
+  const first = fromApp[String(contract.manifest.enhancements.fromApiVersion)];
+  const noteOf = (r) => r.notes.find((n) => /^enhancements \d/.test(n)) ?? r.notes.join("\n");
+  // A "27" block alone: only the Kino that brought apiVersion 27 reads it; every Kino before it ignores the block.
+  assert.notEqual(fromApp["27"], first);
+  await inDir(latino({ enhancements: { 27: {} } }), SCRIPT, (r) => {
+    assert.equal(r.ok, true, r.problems.join("\n"));
+    assert.ok(noteOf(r).startsWith(`enhancements 27: read by Kino ${fromApp["27"]} or later (`), noteOf(r));
+  });
+  // Keys of two releases: each named with its own, and the oldest says when all of them are ignored.
+  await inDir(latino({ enhancements: { ...screenAndLibrary, 27: {} } }), SCRIPT, (r) => {
+    assert.equal(r.ok, true, r.problems.join("\n"));
+    assert.ok(noteOf(r).startsWith(`enhancements 14, 27: 14 read by Kino ${fromApp["14"]} or later, 27 by Kino ${fromApp["27"]} or later (`), noteOf(r));
+    assert.ok(noteOf(r).includes(`one older than ${fromApp["14"]} ignores them all and runs the plugin as apiVersion 8`), noteOf(r));
+  });
+  // A key below the first Kino with enhancements is read from that Kino on: an older one ignores "enhancements" whole.
+  await inDir(latino({ enhancements: { 9: {}, ...screenAndLibrary } }), SCRIPT, (r) => {
+    assert.equal(r.ok, true, r.problems.join("\n"));
+    assert.ok(noteOf(r).startsWith(`enhancements 9, 14: read by Kino ${first} or later (`), noteOf(r));
   });
 });
 

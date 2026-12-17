@@ -20,7 +20,7 @@ const TEXT = readFileSync(PAGE, "utf8");
 const S = contract.manifest.screen;
 /** The gallery's manifest: its settings (greeting, density, tips) are the ones the page's bind and config examples name. */
 const GALLERY = JSON.parse(readFileSync(join(DOCS, "examples", "screen-gallery", "kino-plugin.json"), "utf8"));
-const OPTS = { allowSeries: false, settings: GALLERY.settings };
+const OPTS = { allowSeries: false, settings: GALLERY.settings, apiVersion: 36 };
 const quiet = { log() {}, info() {}, warn() {}, error() {} };
 
 /** Every fenced block of [lang] in the page, with the line it starts on. */

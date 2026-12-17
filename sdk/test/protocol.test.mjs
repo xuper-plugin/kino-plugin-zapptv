@@ -38,7 +38,7 @@ const codeOf = async (promise) => { try { await promise; } catch (e) { return e.
 
 test("the contract carries the protocol: apiVersion 20 from Kino 0.9.81, the app's limits and error codes", () => {
   const P = contract.protocol;
-  assert.equal(contract.maxApiVersion, 26);
+  assert.equal(contract.maxApiVersion, 40);
   assert.equal(contract.apiVersionFromApp["20"], "0.9.81");
   assert.deepEqual([P.provides.maxDoors, P.provides.maxCallsPerDoor, P.provides.maxStreamsPerDoor, P.consumes.maxEntries], [4, 16, 8, 8]);
   assert.deepEqual([P.call.timeoutMs, P.call.maxCalls, P.call.windowMs, P.call.maxPayloadBytes], [10000, 30, 10000, 65536]);
@@ -156,17 +156,28 @@ test("provider_failed, rate_limited and provider_missing", async () => {
   assert.equal(await codeOf(createKino(m).kino.plugins.call("tmdb", "random", {})), "provider_missing");
 });
 
-test("kino.plugins exists only from apiVersion 20, and not in a background job", async () => {
+test("kino.plugins exists only from apiVersion 20; a background job may call it from apiVersion 35, each call one request", async () => {
   // Without consumes (and below apiVersion 20) it is no screen-only consumer: an ordinary screen plugin needs a host.
   const old = { ...manifestOf(consumerDir), apiVersion: 14, hosts: ["image.tmdb.org"] };
   delete old.consumes;
   const m = validateManifest(JSON.stringify(old));
   assert.equal(m.ok, true, JSON.stringify(m));
   assert.equal(createKino(m.manifest).kino.plugins, undefined);
-  assert.ok(contract.kinoJobs.forbiddenApis.includes("kino.plugins"));
+  // apiVersion 35 (additiveFromApp "job.plugins"): on the job's allow-list, refused in a foreign profile's turn.
+  assert.ok(contract.kinoJobs.availableApis.includes("kino.plugins"));
+  assert.ok(!contract.kinoJobs.forbiddenApis.includes("kino.plugins"));
+  assert.ok(contract.kinoJobs.perProfileRefusedApis.includes("kino.plugins"));
+  assert.equal(contract.additiveFromApp["job.plugins"], "0.9.94");
   const kino = await consumerKino();
-  const inJob = jobKino(kino, jobBudget({ maxFetches: 10 }), () => {});
-  assert.equal(await codeOf(inJob.plugins.call("tmdb", "random", {})), "not_allowed");
+  const budget = jobBudget({ maxFetches: 2 });
+  const inJob = jobKino(kino, budget, () => {});
+  assert.equal((await inJob.plugins.call("tmdb", "random", {})).title, "The Matrix");
+  assert.equal(budget.fetches, 1);
+  // A refused call counts too (charged before its arguments are read, as the app's doorRequest).
+  assert.equal(await codeOf(inJob.plugins.call("tmdb", 7)), "bad_input");
+  assert.equal(budget.fetches, 2);
+  assert.equal(await codeOf(inJob.plugins.call("tmdb", "random", {})), "rate_limited");
+  assert.equal(budget.exceeded, "cap_fetches");
 });
 
 test("a stream's poll: items checked against the stream's out, the cursor handed back", async () => {
@@ -330,4 +341,19 @@ test("validate's placeholder-host warning tells a screen-only consumer to declar
   assert.match(other[0], /declare a host the plugin really loads from/);
   assert.doesNotMatch(other[0], /"hosts": \[\]/);
   assert.match(placeholderHostWarnings(["example.com"])[0], /declare a host the plugin really loads from/);
+});
+
+test("a stream call hands the provider's request to streamSpec and refuses call", async () => {
+  const doors = parseProvides({ ai: { calls: { askStream: { in: { prompt: "string" }, out: "stream" }, plain: { out: "string" } } } });
+  const consumes = parseConsumes({ c: { repo: "acme/ai", door: "ai", calls: ["askStream", "plain"] } });
+  const good = { request: { url: "https://a.b/s", method: "POST", headers: { x: "1" }, body: "{}" }, format: "sse", pick: "data.content" };
+  const caller = (answer) => createProtocolCaller({ consumes, providers: [{ id: "prov", doors, plugin: { proto_ai_askStream: async () => answer, proto_ai_plain: async () => "x" } }] });
+  assert.deepEqual(await caller(good).streamSpec("c", "askStream", { prompt: "hola" }), {
+    providerId: "prov", request: { url: "https://a.b/s", method: "POST", headers: { x: "1" }, body: "{}", pick: ["data", "content"] },
+  });
+  assert.equal(await codeOf(caller(good).call("c", "askStream", { prompt: "hola" })), "not_declared");
+  assert.equal(await codeOf(caller(good).streamSpec("c", "plain", {})), "not_declared");
+  assert.equal(await codeOf(caller(good).streamSpec("c", "askStream", { prompt: 1 })), "bad_input");
+  assert.equal(await codeOf(caller({ ...good, request: { url: "http://a.b/s" } }).streamSpec("c", "askStream", { prompt: "x" })), "bad_output");
+  assert.equal(await codeOf(caller({ ...good, format: "ndjson" }).streamSpec("c", "askStream", { prompt: "x" })), "bad_output");
 });

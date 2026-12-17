@@ -284,6 +284,12 @@ test("the manifest's screen.every is read as a root's every: dropped and said, n
   assert.deepEqual(checkScreenTimers(odd.manifest.screen.every).dropped, ["screen: every is not a timer or a list of timers, dropped"]);
 });
 
+test("a timer's steady passes through when true; a non-boolean is said and ignored", () => {
+  assert.deepEqual(checkScreenTimers({ ms: 1000, event: "t", steady: true }), { every: [{ ms: 1000, event: "t", steady: true }], dropped: [] });
+  assert.deepEqual(checkScreenTimers({ ms: 1000, event: "t", steady: false }), { every: [{ ms: 1000, event: "t" }], dropped: [] });
+  assert.deepEqual(checkScreenTimers({ ms: 1000, event: "t", steady: "yes" }), { every: [{ ms: 1000, event: "t" }], dropped: ['screen: every timer 0 steady "yes" is not true or false, ignored'] });
+});
+
 test("a rail or grid drawn all at once keeps its flat cap for load more too", () => {
   const item = { id: "a", ref: "r", title: "T", kind: "movie" };
   const flat = checkScreenTree({ type: "scroll", children: [{ type: "titleGrid", items: [item], onEndReached: { event: "more" } }] });
@@ -360,7 +366,7 @@ test("screen-cases.json: the kit gives the app's verdicts and log lines", () => 
     const lang = c.lang === "en" ? "en" : "es";
     const { summary, dropped } = c.expected;
     if (c.kind === "tree" || c.kind === "form") {
-      const r = checkScreenTree(input, lang, c.widgets, { allowSeries: c.allowSeries !== false, settings: c.settings });
+      const r = checkScreenTree(input, lang, c.widgets, { allowSeries: c.allowSeries !== false, settings: c.settings, imageRefs: !!c.imagePlugin });
       if (summary.binds !== undefined) assert.deepEqual(r.tree ? binds(r.tree) : {}, summary.binds, c.name);
       if (summary.settingsNodes !== undefined) assert.deepEqual(r.tree ? settingsNodes(r.tree) : [], summary.settingsNodes, c.name);
       // Screen asks: each qr's countdown fields and each steps node's items as read, by key.
@@ -720,14 +726,17 @@ test("run.mjs screen --raw prints the plugin's answer untouched", () => {
 
 test("fakeScreenContext: the shape screen(context) gets, overrides merged", () => {
   const c = fakeScreenContext({ device: "tv" });
-  assert.deepEqual(Object.keys(c).sort(), ["activeTheme", "device", "installed", "lang", "route", "size", "state"]);
+  assert.deepEqual(Object.keys(c).sort(), ["activeTheme", "adultsUnlocked", "caps", "device", "insets", "installed", "lang", "route", "size", "state"]);
+  assert.deepEqual(c.insets, { top: 0, bottom: 0, left: 0, right: 0 });
+  assert.deepEqual(c.caps, []);
+  assert.deepEqual(fakeScreenContext({ caps: ["immersive"] }).caps, ["immersive"]);
   assert.equal(c.device, "tv");
   assert.deepEqual(c.state.inputs, {});
   // The shapes PluginScreenSession sends (PluginScreenSessionTest pins the app side).
   assert.deepEqual(c.route, { name: "main", params: {} });
   assert.deepEqual(c.size, { widthClass: "compact", heightClass: "medium", orientation: "portrait" });
   assert.equal(c.lang, "es");
-  assert.deepEqual(Object.keys(fakeScreenEvent("open")).sort(), ["activeTheme", "device", "installed", "lang", "name", "route", "state"]);
+  assert.deepEqual(Object.keys(fakeScreenEvent("open")).sort(), ["activeTheme", "adultsUnlocked", "caps", "device", "insets", "installed", "lang", "name", "route", "state"]);
 });
 
 // ---------- kino.screen ----------
@@ -744,7 +753,7 @@ test("kino.screen.httpImages: the feature flag of http pictures on a screen, add
   assert.equal(H.flag, "httpImages");
   assert.equal(H.featureDetect, "kino.screen.httpImages === true");
   assert.deepEqual(H.schemes, ["https", "http"]);
-  assert.equal(contract.additiveFromApp["kino.screen.httpImages"], "TBD");
+  assert.equal(contract.additiveFromApp["kino.screen.httpImages"], "0.9.88");
   assert.deepEqual(Object.keys(H.nodes), ["image", "heroCard", "avatar", "titleCard", "titleRail", "titleGrid"]);
   for (const w of Object.keys(H.nodes)) assert.ok(contract.manifest.screen.widgets.includes(w), w);
   // On every plugin level that has a screen, and read-only like the rest of kino.screen.
@@ -1001,4 +1010,43 @@ test("table and twelve columns: cells' children counted and resolved per device,
   assert.equal(row.stackOnNarrow, false, "wrap wins over stackOnNarrow");
   assert.deepEqual([row.children[0].style.span, row.children[0].style.offset], [4, 8]);
   assert.deepEqual([phone.children[1].children[0].style.span, phone.children[1].children[0].style.offset], [12, null]);
+});
+
+// ---------- video (apiVersion 36) ----------
+
+const video = (extra = {}) => ({ type: "video", key: "tv", ...extra });
+const readVideos = (children, apiVersion = 36) => checkScreenTree({ type: "col", children }, "es", undefined, { apiVersion });
+
+test("video: a channel source is kept", () => {
+  const r = readVideos([video({ source: { channel: "hosanna" } })]);
+  assert.deepEqual(r.tree.children.map((c) => [c.type, c.key, c.source]), [["video", "tv", { channel: "hosanna" }]]);
+  assert.deepEqual(r.dropped, []);
+});
+
+test("video: both sources drop the node, logged", () => {
+  const r = readVideos([video({ source: { channel: "a", ref: "b" } })]);
+  assert.equal(r.tree.children.length, 0);
+  assert.ok(r.dropped.some((l) => l.includes("video")));
+});
+
+test("video: the second one is dropped, logged", () => {
+  const r = readVideos([video(), video({ key: "tv2" })]);
+  assert.equal(r.tree.children.length, 1);
+  assert.deepEqual(r.dropped, ["screen: more than 1 video, dropped"]);
+});
+
+test("video: below apiVersion 36 it is dropped, logged", () => {
+  const r = readVideos([video()], 35);
+  assert.equal(r.tree.children.length, 0);
+  assert.deepEqual(r.dropped, ["screen: video needs apiVersion 36, dropped"]);
+});
+
+test("imageSource: a handle is kept as the kit's classic ref only when the plugin serves images", () => {
+  const ref = { source: "plugin", handle: "abc" };
+  const tree = { type: "col", children: [{ type: "image", url: ref }, { type: "heroCard", title: "T", image: ref, logo: ref }] };
+  const on = checkScreenTree(tree, "es", undefined, { imageRefs: true });
+  assert.deepEqual(on.dropped, []);
+  const [img, hero] = on.tree.children;
+  assert.deepEqual([img.url, hero.image, hero.logo], [ref, ref, ref]);
+  assert.equal(checkScreenTree(tree, "es").dropped.length, 3);
 });

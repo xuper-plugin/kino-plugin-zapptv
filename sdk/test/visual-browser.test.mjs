@@ -18,7 +18,7 @@ const manifest = (extra = {}) => ({ id: "ytm", name: "YT", version: "1.0.0", api
 test("visualBrowser: the contract's numbers", () => {
   const V = contract.visualBrowser;
   assert.equal(V.apiVersion, 20);
-  assert.equal(contract.maxApiVersion, 26);
+  assert.equal(contract.maxApiVersion, 40);
   assert.deepEqual([V.maxTimeoutMs, V.minTimeoutMs, V.maxCookies, V.maxCookieChars, V.maxHtmlChars], [600000, 5000, 64, 16384, 2000000]);
   assert.deepEqual(V.errorCodes, ["bad_args", "forbidden", "unavailable", "busy", "store_failed"]);
   assert.deepEqual(V.fromFunctions, contract.qr.fromFunctions);
@@ -79,6 +79,31 @@ test("visualBrowser: the user agent never carries the WebView marker", () => {
   assert.equal(stripWebViewMarker("a; wv b"), "a b");
 });
 
+test("visualBrowser: an approved fetchHosts any reaches any public https host, and only that", () => {
+  const other = "https://login.other-site.net/signin";
+  assert.equal(parseOptions({ url: other }, hosts, secrets, true).options.url, other);
+  assert.ok(parseOptions({ url: other }, hosts, secrets).error, "without any it is refused");
+  assert.equal(navigationAllowed(other, hosts), false);
+  assert.ok(navigationAllowed(other, hosts, true));
+  assert.ok(navigationAllowed("https://accounts.google.com/", hosts, true));
+  for (const u of ["http://other-site.net/", "https://8.8.8.8/", "https://127.0.0.1/", "https://192.168.1.5/", "https://other-site.net:8443/", "https://router.local/", "https://localhost/", "https://intranet/", "https://user:pw@other-site.net/", "ftp://other-site.net/", "javascript:alert(1)"]) {
+    assert.equal(navigationAllowed(u, hosts, true), false, u);
+    assert.ok(parseOptions({ url: u }, hosts, secrets, true).error, u);
+  }
+});
+
+test("visualBrowser: the shim opens an undeclared public host only for a plugin with an approved fetchHosts any", async () => {
+  const seen = [];
+  const open = (extra) => {
+    const { kino } = createKino(manifest(extra), { visualBrowser: async (ask) => { seen.push(ask); return { status: "closed" }; } });
+    return kitCall.run("action", () => kino.visualBrowser.open({ url: "https://login.other-site.net/signin" }));
+  };
+  await assert.rejects(() => open(), { code: "bad_args" });
+  assert.equal(seen.length, 0);
+  await open({ fetchHosts: "any" });
+  assert.deepEqual(seen[0].hosts, ["login.other-site.net", ...hosts]);
+});
+
 test("visualBrowser: navigation and the address pattern", () => {
   assert.ok(navigationAllowed("https://accounts.google.com/signin?x=1#f", hosts));
   assert.ok(navigationAllowed("https://a.b.example.org/", hosts));
@@ -105,6 +130,35 @@ test("visualBrowser: cookies are selected by name, capped and never cut in half"
   assert.ok(Object.values(capped).every((v) => v.length === 1000));
   assert.equal(formatStored({ SID: "s=1", HSID: "h" }, "header"), "SID=s=1; HSID=h");
   assert.deepEqual(JSON.parse(formatStored({ SID: "s=1" }, "json")), { SID: "s=1" });
+});
+
+test("visualBrowser: collect.cookiePaths is parsed and refused with the app's message", () => {
+  const u = "https://accounts.google.com/x";
+  const msg = "kino.visualBrowser.open: collect.cookiePaths must be a list of up to 8 paths that start with / (1 to 200 characters, no ? # spaces or control characters)";
+  assert.deepEqual(ok({ url: u, collect: { cookiePaths: ["/api/bfhd"] } }).cookiePaths, ["/api/bfhd"]);
+  assert.deepEqual(ok({ url: u, collect: {} }).cookiePaths, []);
+  assert.deepEqual(ok({ url: u }).cookiePaths, []);
+  const nine = Array.from({ length: 9 }, (_, i) => `/p${i}`);
+  for (const v of ["/a", nine, [""], ["api"], ["/a?b"], ["/a#b"], ["/a b"], ["/" + "x".repeat(200)], ["/a\u0001b"], [1]]) {
+    assert.equal(bad({ url: u, collect: { cookiePaths: v } }), msg);
+  }
+});
+
+test("visualBrowser: hide selectors are parsed, deduplicated and refused with the app's messages", () => {
+  const u = "https://accounts.google.com/x";
+  assert.equal(contract.visualBrowser.maxHideSelectors, 32);
+  assert.equal(contract.visualBrowser.maxHideSelectorChars, 200);
+  assert.deepEqual(ok({ url: u }).hide, []);
+  assert.deepEqual(ok({ url: u, hide: null }).hide, []);
+  assert.deepEqual(ok({ url: u, hide: [".a", "#b > p", ".a"] }).hide, [".a", "#b > p"]);
+  assert.match(bad({ url: u, hide: ".a" }), /hide must be a list of CSS selectors/);
+  assert.match(bad({ url: u, hide: [1] }), /hide must be a list of CSS selectors/);
+  assert.match(bad({ url: u, hide: Array.from({ length: 33 }, (_, i) => `.c${i}`) }), /hide holds more than 32 selectors/);
+  for (const s of ["", "x".repeat(201), "a\nb", "a\x7fb", "a{b", "a}b", "a;b", "a<b", "@import", "a/*b"]) {
+    assert.match(bad({ url: u, hide: [s] }), /hide: "[^]*" is not a CSS selector \(1 to 200 characters, without \{ \} ; < @ \/\* or control characters\)/, JSON.stringify(s));
+  }
+  assert.match(bad({ url: u, hide: ["y".repeat(50) + "{"] }), new RegExp(`hide: "${"y".repeat(40)}" is not`));
+  assert.match(bad(null), /takes \{ url, title\?, doneWhen\?, collect\?, userAgent\?, timeoutMs\?, hide\? \}/);
 });
 
 test("visualBrowser: localStorage keys are parsed, selected by name, capped and returned only for done", () => {
@@ -149,7 +203,13 @@ test("visualBrowser: the manifest key exists from apiVersion 20 and is a boolean
   assert.equal(v({ visualBrowser: false }).manifest.visualBrowser, false);
   assert.equal(v({ visualBrowser: true }, 19).manifest.visualBrowser, false);
   assert.deepEqual(v({ visualBrowser: "yes" }), { ok: false, field: "visualBrowser", message: contract.visualBrowser.notBooleanMessage });
-  assert.equal(v({}, 27).ok, false);
+  assert.equal(v({}, 31).ok, true);
+  assert.equal(v({}, 32).ok, true);
+  assert.equal(v({}, 35).ok, true);
+  assert.equal(v({}, 36).ok, true);
+  assert.equal(v({}, 38).ok, true);
+  assert.equal(v({}, 39).ok, true);
+  assert.equal(v({}, 40).ok, true);
   assert.ok(consentLines(v({}).manifest).some((l) => l.text === contract.visualBrowser.consentLine));
   assert.ok(!consentLines(v({ visualBrowser: false }).manifest).some((l) => l.text === contract.visualBrowser.consentLine));
 });

@@ -1,7 +1,8 @@
 # kino-plugin-zapptv
 
 A [Kino](https://github.com/kinotvapp/kino-light) plugin for [ZappTV](https://myzapptv.com): catálogo
-(películas y series), búsqueda y reproducción. Instálalo en Kino (Ajustes ▸ Plugins) con
+(películas y series), búsqueda y reproducción. Instálalo en Kino (Plugins ▸ Agregar plugins ▸ +; en la TV,
+Ajustes ▸ Plugins ▸ +) con
 `xuper-plugin/kino-plugin-zapptv`.
 
 Reconstruido por ingeniería inversa del APK oficial (v1.0.17 y v1.0.33) y de una captura MITM de la

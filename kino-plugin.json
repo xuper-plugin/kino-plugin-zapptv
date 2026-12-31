@@ -5,6 +5,7 @@
   "apiVersion": 9,
   "entry": "plugin.js",
   "icon": "icon.png",
+  "screenshots": ["previews/1.jpg"],
   "description": "Catálogo y streaming de ZappTV (películas, series y TV en vivo).",
   "categories": [
     "movies",
